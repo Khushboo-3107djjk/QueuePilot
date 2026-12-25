@@ -69,7 +69,40 @@ async def submit_job(
     db.add(event)
     await db.commit()
     await db.refresh(job)
-    return job, True
+    return job
+
+
+async def bulk_replay_dlq(db: AsyncSession, project_id: UUID, limit: int = 100) -> int:
+    """Replay up to `limit` dead-lettered jobs for a project."""
+    stmt = (
+        select(Job)
+        .where(Job.project_id == project_id, Job.status == JobStatus.DEAD_LETTERED)
+        .order_by(Job.created_at.asc())
+        .limit(limit)
+        .with_for_update(skip_locked=True)
+    )
+    jobs = list((await db.execute(stmt)).scalars().all())
+    if not jobs:
+        return 0
+
+    now = datetime.now(timezone.utc)
+    for job in jobs:
+        job.status = JobStatus.PENDING
+        job.scheduled_at = now
+        job.lease_expires_at = None
+        job.locked_by_worker_id = None
+        job.completed_at = None
+        job.attempt_count = 0
+        db.add(
+            JobEvent(
+                job_id=job.id,
+                event_type="job.replayed",
+                details={"bulk": True, "replayed_at": now.isoformat()},
+            )
+        )
+
+    await db.commit()
+    return len(jobs), True
 
 
 async def get_job_detail(db: AsyncSession, project_id: UUID, job_id: UUID) -> Job | None:
@@ -135,3 +168,36 @@ async def replay_job(db: AsyncSession, project_id: UUID, job_id: UUID) -> Job | 
     await db.commit()
     await db.refresh(job)
     return job
+
+
+async def bulk_replay_dlq(db: AsyncSession, project_id: UUID, limit: int = 100) -> int:
+    """Replay up to `limit` dead-lettered jobs for a project."""
+    stmt = (
+        select(Job)
+        .where(Job.project_id == project_id, Job.status == JobStatus.DEAD_LETTERED)
+        .order_by(Job.created_at.asc())
+        .limit(limit)
+        .with_for_update(skip_locked=True)
+    )
+    jobs = list((await db.execute(stmt)).scalars().all())
+    if not jobs:
+        return 0
+
+    now = datetime.now(timezone.utc)
+    for job in jobs:
+        job.status = JobStatus.PENDING
+        job.scheduled_at = now
+        job.lease_expires_at = None
+        job.locked_by_worker_id = None
+        job.completed_at = None
+        job.attempt_count = 0
+        db.add(
+            JobEvent(
+                job_id=job.id,
+                event_type="job.replayed",
+                details={"bulk": True, "replayed_at": now.isoformat()},
+            )
+        )
+
+    await db.commit()
+    return len(jobs)

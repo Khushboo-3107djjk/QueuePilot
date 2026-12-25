@@ -13,7 +13,13 @@ from app.schemas.job import (
     JobResponse,
     JobSubmitRequest,
 )
-from app.services.job_service import get_job_detail, list_jobs, replay_job, submit_job
+from app.services.job_service import (
+    bulk_replay_dlq,
+    get_job_detail,
+    list_jobs,
+    replay_job,
+    submit_job,
+)
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
@@ -56,6 +62,40 @@ async def get_jobs(
         limit=limit,
         offset=offset,
     )
+
+
+@router.get("/dlq", response_model=JobListResponse)
+async def get_dlq_jobs(
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    project: Project = Depends(get_current_project),
+    db: AsyncSession = Depends(get_db),
+) -> JobListResponse:
+    """List dead-lettered jobs for the authenticated project."""
+    items, total = await list_jobs(
+        db=db,
+        project_id=project.id,
+        status=JobStatus.DEAD_LETTERED,
+        limit=limit,
+        offset=offset,
+    )
+    return JobListResponse(
+        items=[JobResponse.model_validate(item) for item in items],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.post("/dlq/replay")
+async def replay_dlq(
+    limit: int = Query(default=100, ge=1, le=500),
+    project: Project = Depends(get_current_project),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, int]:
+    """Bulk-replay dead-lettered jobs for the authenticated project."""
+    replayed_count = await bulk_replay_dlq(db=db, project_id=project.id, limit=limit)
+    return {"replayed": replayed_count}
 
 
 @router.get("/{job_id}", response_model=JobDetailResponse)

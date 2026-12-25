@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.engine.retry import compute_retry_delay
 from app.models.enums import AttemptStatus, JobStatus, WorkerStatus
 from app.models.job import Job, JobAttempt, JobEvent
 from app.models.worker import Worker
@@ -44,7 +45,7 @@ async def recover_expired_leases(db: AsyncSession) -> int:
         job.last_error = "Worker lease expired"
 
         if job.attempt_count < job.max_retries:
-            backoff_seconds = min(2 ** job.attempt_count, 300)
+            backoff_seconds = compute_retry_delay(job.attempt_count)
             job.status = JobStatus.RETRY_SCHEDULED
             job.scheduled_at = now + timedelta(seconds=backoff_seconds)
             event_type = "job.lease_expired_retry"

@@ -4,6 +4,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.engine.retry import compute_retry_delay
 from app.models.enums import AttemptStatus, JobStatus, WorkerStatus
 from app.models.job import Job, JobAttempt, JobEvent
 from app.models.queue import Queue
@@ -166,7 +167,7 @@ async def fail_job(
         attempt.duration_ms = duration_ms
 
     if retryable and job.attempt_count < job.max_retries:
-        backoff_seconds = min(2 ** job.attempt_count, 300)
+        backoff_seconds = compute_retry_delay(job.attempt_count)
         job.status = JobStatus.RETRY_SCHEDULED
         job.scheduled_at = now + timedelta(seconds=backoff_seconds)
         event_type = "job.retry_scheduled"
