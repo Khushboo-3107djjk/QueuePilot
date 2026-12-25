@@ -1,0 +1,14 @@
+{
+  "name": "@queuepilot/sdk",
+  "version": "0.1.0",
+  "description": "Node.js SDK for QueuePilot",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2"
+  }
+}
