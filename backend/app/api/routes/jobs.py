@@ -13,7 +13,7 @@ from app.schemas.job import (
     JobResponse,
     JobSubmitRequest,
 )
-from app.services.job_service import get_job_detail, list_jobs, submit_job
+from app.services.job_service import get_job_detail, list_jobs, replay_job, submit_job
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
@@ -69,3 +69,16 @@ async def get_job(
     if job is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found")
     return JobDetailResponse.model_validate(job)
+
+
+@router.post("/{job_id}/replay", response_model=JobResponse)
+async def replay(
+    job_id: UUID,
+    project: Project = Depends(get_current_project),
+    db: AsyncSession = Depends(get_db),
+) -> JobResponse:
+    """Replay a failed or dead-lettered job."""
+    job = await replay_job(db, project.id, job_id)
+    if job is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found")
+    return JobResponse.model_validate(job)

@@ -108,3 +108,30 @@ async def list_jobs(
     )
     items = list((await db.execute(items_stmt)).scalars().all())
     return items, total
+
+
+async def replay_job(db: AsyncSession, project_id: UUID, job_id: UUID) -> Job | None:
+    """Replay a dead-lettered or failed job by resetting it to PENDING."""
+    stmt = select(Job).where(Job.id == job_id, Job.project_id == project_id)
+    job = (await db.execute(stmt)).scalar_one_or_none()
+    if job is None:
+        return None
+
+    now = datetime.now(timezone.utc)
+    job.status = JobStatus.PENDING
+    job.scheduled_at = now
+    job.lease_expires_at = None
+    job.locked_by_worker_id = None
+    job.completed_at = None
+    job.attempt_count = 0
+
+    db.add(
+        JobEvent(
+            job_id=job.id,
+            event_type="job.replayed",
+            details={"replayed_at": now.isoformat()},
+        )
+    )
+    await db.commit()
+    await db.refresh(job)
+    return job

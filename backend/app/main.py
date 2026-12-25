@@ -1,3 +1,6 @@
+import asyncio
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from redis.asyncio import Redis
@@ -7,12 +10,35 @@ from app.api.routes.jobs import router as jobs_router
 from app.api.routes.projects import router as projects_router
 from app.api.routes.workers import router as workers_router
 from app.core.config import settings
-from app.core.database import engine
+from app.core.database import AsyncSessionLocal, engine
+from app.engine.recovery import mark_stale_workers_offline, recover_expired_leases
+
+
+async def _recovery_loop() -> None:
+    while True:
+        try:
+            async with AsyncSessionLocal() as db:
+                await recover_expired_leases(db)
+                await mark_stale_workers_offline(db)
+        except Exception:
+            pass
+        await asyncio.sleep(10)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    task = asyncio.create_task(_recovery_loop())
+    try:
+        yield
+    finally:
+        task.cancel()
+
 
 app = FastAPI(
     title=settings.APP_NAME,
     version="0.1.0",
     openapi_url=f"{settings.API_V1_PREFIX}/openapi.json",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
